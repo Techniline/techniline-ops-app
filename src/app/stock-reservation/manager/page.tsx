@@ -1520,6 +1520,30 @@ function ManagerPage() {
   const [activeTab, setActiveTab] = useState<"approvals" | "impos" | "activity" | "report">("approvals");
   const [impoView, setImpoView] = useState<ImpoView>("active");
   const [impoHistoryDays, setImpoHistoryDays] = useState<90 | 365 | 0>(90);
+  const [skuSearch, setSkuSearch] = useState("");
+  const [skuResults, setSkuResults] = useState<{ id: string; item_code: string; brand: string | null; description: string | null; qty_incoming: number; impo: Impo }[]>([]);
+  const [skuSearching, setSkuSearching] = useState(false);
+
+  // SKU search across ALL IMPOs (active + history)
+  useEffect(() => {
+    const q = skuSearch.trim();
+    if (!q) { setSkuResults([]); return; }
+    const timer = setTimeout(async () => {
+      setSkuSearching(true);
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sb = supabase as any;
+        const { data } = await sb
+          .from("impo_lines")
+          .select("id, item_code, brand, description, qty_incoming, impo:impos(id, impo_number, eta, status)")
+          .ilike("item_code", `%${q}%`)
+          .order("item_code")
+          .limit(100);
+        setSkuResults((data ?? []).map((r: Record<string, unknown>) => ({ ...r, impo: r.impo as Impo })));
+      } finally { setSkuSearching(false); }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [skuSearch]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1713,6 +1737,67 @@ function ManagerPage() {
       {/* Tab: IMPO List */}
       {activeTab === "impos" && (
         <div>
+          {/* SKU search across all IMPOs */}
+          <div className="mb-4">
+            <div className="relative">
+              <svg className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+              </svg>
+              <input
+                type="text"
+                placeholder="Search SKU across all IMPOs…"
+                value={skuSearch}
+                onChange={(e) => setSkuSearch(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-10 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+              {skuSearch && (
+                <button onClick={() => { setSkuSearch(""); setSkuResults([]); }} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              )}
+            </div>
+            {skuSearch.trim() && (
+              <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                {skuSearching ? (
+                  <p className="p-4 text-center text-sm text-slate-400">Searching…</p>
+                ) : skuResults.length === 0 ? (
+                  <p className="p-4 text-center text-sm text-slate-400">No SKU matching &ldquo;{skuSearch}&rdquo; found in any IMPO.</p>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:bg-slate-800/50">
+                      <tr>
+                        <th className="px-4 py-2 text-left">SKU</th>
+                        <th className="px-4 py-2 text-left">Description</th>
+                        <th className="px-4 py-2 text-left">IMPO</th>
+                        <th className="px-4 py-2 text-left">ETA</th>
+                        <th className="px-4 py-2 text-left">Status</th>
+                        <th className="px-4 py-2 text-right">Qty</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {skuResults.map((r) => (
+                        <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                          <td className="px-4 py-2 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">{r.item_code}</td>
+                          <td className="max-w-[220px] truncate px-4 py-2 text-xs text-slate-500">{r.description ?? "—"}</td>
+                          <td className="px-4 py-2 font-semibold text-slate-700 dark:text-slate-300">{r.impo.impo_number}</td>
+                          <td className="px-4 py-2 text-xs text-slate-500">{fmtDate(r.impo.eta)}</td>
+                          <td className="px-4 py-2">
+                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusBadge(r.impo.status)}`}>
+                              {r.impo.status.replace("_", " ")}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 text-right font-semibold text-slate-700 dark:text-slate-300">{r.qty_incoming}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Active / History toggle */}
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
