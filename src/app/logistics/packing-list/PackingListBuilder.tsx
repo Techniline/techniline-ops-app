@@ -687,8 +687,16 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
           if (createJson.ok && createJson.item) {
             line._sku_id = createJson.item.id;
           }
+          // No carton data yet — default to 1 piece = 1 carton so No. of Ctns reflects the
+          // quantity (same rule computePhysical uses app-wide), not a flat 1.
+          const phys = computePhysical(line.qty, { unit_weight_kg: null, unit_cbm: null, carton_qty: null, carton_weight_kg: null, carton_cbm: null });
+          line.no_of_ctns = phys.no_of_ctns; line.tot_cbm = phys.tot_cbm; line.total_weight_kg = phys.total_weight_kg;
         }
-      } catch { /* non-fatal */ }
+      } catch {
+        // Parse/catalog lookup failed — still give the line a sensible carton count from qty
+        const phys = computePhysical(line.qty, { unit_weight_kg: null, unit_cbm: null, carton_qty: null, carton_weight_kg: null, carton_cbm: null });
+        line.no_of_ctns = phys.no_of_ctns; line.tot_cbm = phys.tot_cbm; line.total_weight_kg = phys.total_weight_kg;
+      }
       newLines.push(line);
     }
     setLines((prev) => [...prev.filter((l) => l.model_no.trim()), ...newLines]);
