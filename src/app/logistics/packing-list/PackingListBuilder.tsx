@@ -9,6 +9,11 @@ import {
 } from "@/lib/packing/types";
 import type { ParsedItem } from "@/app/api/packing/parse-document/route";
 
+// Combining multiple invoices into one packing list
+type PreviewItem = ParsedItem & { _sourceDoc: string };
+type FileParseSummary = { name: string; doc_no: string; customer_name: string; doc_date: string; count: number; ok: boolean; error?: string };
+type ImportPreview = { files: FileParseSummary[]; items: PreviewItem[]; customer_name: string; doc_no: string; doc_date: string };
+
 async function getToken(): Promise<string> {
   const { data: { session } } = await supabase.auth.getSession();
   return session?.access_token ?? "";
@@ -106,22 +111,49 @@ function SkuModal({ initial, onSave, onClose }: { initial: Partial<SkuCatalogRow
 }
 
 // ─── Import Preview Modal ─────────────────────────────────────────────────────
-function ImportPreviewModal({ items, onConfirm, onClose }: { items: ParsedItem[]; onConfirm: (sel: ParsedItem[]) => void; onClose: () => void }) {
+function ImportPreviewModal({ preview, onConfirm, onClose }: { preview: ImportPreview; onConfirm: (sel: PreviewItem[]) => void; onClose: () => void }) {
+  const { items, files } = preview;
   const [selected, setSelected] = useState<Set<number>>(new Set(items.map((_, i) => i)));
   const toggle = (i: number) => setSelected((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
+  const okFiles = files.filter((f) => f.ok);
+  const failed = files.filter((f) => !f.ok);
+  const multi = files.length > 1;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl dark:bg-slate-900" style={{ maxHeight: "80vh" }}>
+      <div className="flex w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl dark:bg-slate-900" style={{ maxHeight: "85vh" }}>
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-700">
-          <div><h2 className="text-base font-semibold text-slate-800 dark:text-slate-100">Import {items.length} line items</h2>
-            <p className="text-xs text-slate-400">Deselect items you don&apos;t want to import.</p></div>
+          <div>
+            <h2 className="text-base font-semibold text-slate-800 dark:text-slate-100">
+              Import {items.length} line item{items.length !== 1 ? "s" : ""}{multi ? ` from ${okFiles.length} invoice${okFiles.length !== 1 ? "s" : ""}` : ""}
+            </h2>
+            <p className="text-xs text-slate-400">Each line is kept as its own row. Deselect items you don&apos;t want to import.</p>
+          </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">✕</button>
         </div>
+
+        {/* Per-invoice summary chips */}
+        {multi && okFiles.length > 0 && (
+          <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50 px-6 py-3 dark:border-slate-800 dark:bg-slate-800/40">
+            {okFiles.map((f, i) => (
+              <span key={i} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs dark:border-slate-700 dark:bg-slate-800">
+                <span className="font-mono text-indigo-600 dark:text-indigo-400">{f.doc_no || f.name}</span>
+                <span className="text-slate-400">{f.count} item{f.count !== 1 ? "s" : ""}</span>
+              </span>
+            ))}
+          </div>
+        )}
+        {failed.length > 0 && (
+          <div className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400">
+            ⚠ Couldn&apos;t read {failed.length} file{failed.length !== 1 ? "s" : ""}: {failed.map((f) => f.name).join(", ")}. Scanned / image-only PDFs have no text layer — the other invoices were still imported.
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500 dark:border-slate-700 dark:bg-slate-800">
               <tr>
                 <th className="px-4 py-2 w-8"></th>
+                {multi && <th className="px-4 py-2 text-left">Invoice</th>}
                 <th className="px-4 py-2 text-left">Model No</th>
                 <th className="px-4 py-2 text-left">Brand</th>
                 <th className="px-4 py-2 text-left">Description</th>
@@ -133,6 +165,7 @@ function ImportPreviewModal({ items, onConfirm, onClose }: { items: ParsedItem[]
               {items.map((item, i) => (
                 <tr key={i} className={`cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 ${!selected.has(i) ? "opacity-40" : ""}`} onClick={() => toggle(i)}>
                   <td className="px-4 py-2"><input type="checkbox" checked={selected.has(i)} onChange={() => toggle(i)} onClick={(e) => e.stopPropagation()} /></td>
+                  {multi && <td className="px-4 py-2 font-mono text-xs text-slate-400">{item._sourceDoc}</td>}
                   <td className="px-4 py-2 font-mono text-xs text-indigo-600">{item.model_no}</td>
                   <td className="px-4 py-2 text-slate-600 dark:text-slate-300">{item.brand}</td>
                   <td className="px-4 py-2 text-slate-500 text-xs max-w-xs truncate">{item.description}</td>
@@ -201,7 +234,7 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [importErr, setImportErr] = useState<string | null>(null);
-  const [importPreview, setImportPreview] = useState<{ customer_name: string; doc_no: string; doc_date: string; items: ParsedItem[] } | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -536,21 +569,42 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
     return lbl ? `${lbl}-${String(boxNo).padStart(2, "0")}` : `Box ${boxNo}`;
   }
 
-  // PDF import
+  // PDF import — one or several invoices merged into a single packing list
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
     e.target.value = "";
     setImporting(true); setImportErr(null);
     try {
       const token = await getToken();
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/packing/parse-document", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
-      const json = await res.json() as { ok: boolean; customer_name?: string; doc_no?: string; doc_date?: string; items?: ParsedItem[]; error?: string };
-      if (!json.ok) throw new Error(json.error ?? "Parse failed");
-      if (!json.items?.length) throw new Error("No line items found in this document.");
-      setImportPreview({ customer_name: json.customer_name ?? "", doc_no: json.doc_no ?? "", doc_date: json.doc_date ?? "", items: json.items });
+      const fileResults: FileParseSummary[] = [];
+      const allItems: PreviewItem[] = [];
+      // Parse each invoice in turn so one bad file doesn't sink the rest
+      for (const file of files) {
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const res = await fetch("/api/packing/parse-document", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+          const json = await res.json() as { ok: boolean; customer_name?: string; doc_no?: string; doc_date?: string; items?: ParsedItem[]; error?: string };
+          if (!json.ok) throw new Error(json.error ?? "Parse failed");
+          const items = json.items ?? [];
+          if (!items.length) throw new Error("No line items found.");
+          const sourceDoc = json.doc_no || file.name;
+          fileResults.push({ name: file.name, doc_no: json.doc_no ?? "", customer_name: json.customer_name ?? "", doc_date: json.doc_date ?? "", count: items.length, ok: true });
+          for (const it of items) allItems.push({ ...it, _sourceDoc: sourceDoc });
+        } catch (err) {
+          fileResults.push({ name: file.name, doc_no: "", customer_name: "", doc_date: "", count: 0, ok: false, error: err instanceof Error ? err.message : "Parse failed" });
+        }
+      }
+      if (!allItems.length) {
+        const firstErr = fileResults.find((f) => !f.ok)?.error;
+        throw new Error(firstErr ? `No line items found. ${firstErr}` : "No line items found in the uploaded file(s).");
+      }
+      const okFiles = fileResults.filter((f) => f.ok);
+      const joinedDocNo = [...new Set(okFiles.map((f) => f.doc_no).filter(Boolean))].join(", ");
+      const customer_name = okFiles.find((f) => f.customer_name)?.customer_name ?? "";
+      const doc_date = okFiles.find((f) => f.doc_date)?.doc_date ?? "";
+      setImportPreview({ files: fileResults, items: allItems, customer_name, doc_no: joinedDocNo, doc_date });
     } catch (e) { setImportErr(e instanceof Error ? e.message : "Import failed."); }
     finally { setImporting(false); }
   }
@@ -692,10 +746,11 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
         </h1>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => fileRef.current?.click()} disabled={importing}
+            title="Import one invoice, or select several to combine them into a single packing list"
             className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300">
-            {importing ? <><span className="animate-spin inline-block">⏳</span> Parsing…</> : <>📄 Import from PDF</>}
+            {importing ? <><span className="animate-spin inline-block">⏳</span> Parsing…</> : <>📄 Import from PDF(s)</>}
           </button>
-          <input ref={fileRef} type="file" accept="application/pdf" className="hidden" onChange={handleFileSelect} />
+          <input ref={fileRef} type="file" accept="application/pdf" multiple className="hidden" onChange={handleFileSelect} />
           <button type="button" onClick={() => {
               if (userId) { try { localStorage.removeItem(draftKey(userId)); } catch { /* ignore */ } }
               router.push("/logistics/packing-list");
@@ -1239,7 +1294,7 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
           onSave={(sku) => { applySku(sku, skuModal.lineKey); setSkuModal(null); }} />
       )}
       {importPreview && (
-        <ImportPreviewModal items={importPreview.items} onClose={() => setImportPreview(null)} onConfirm={confirmImport} />
+        <ImportPreviewModal preview={importPreview} onClose={() => setImportPreview(null)} onConfirm={confirmImport} />
       )}
     </div>
   );
