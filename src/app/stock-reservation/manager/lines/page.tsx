@@ -26,7 +26,7 @@ const PALETTES = [
 ] as const;
 type Palette = (typeof PALETTES)[number];
 
-// ── Same-SKU combine within one IMPO ─────────────────────────────────────────
+// ── Line → card shape (one card per impo_line row, no merging) ───────────────
 
 interface CombinedLine {
   id: string; allIds: string[];
@@ -35,21 +35,8 @@ interface CombinedLine {
   qty_reserved: number; qty_available: number; impo: Impo;
 }
 
-function combineSameSkus(lines: ImpoLineWithAvailability[]): CombinedLine[] {
-  const map = new Map<string, CombinedLine>();
-  for (const l of lines) {
-    const key = l.item_code.toLowerCase();
-    const ex = map.get(key);
-    if (ex) {
-      ex.qty_incoming += l.qty_incoming; ex.qty_reserved += l.qty_reserved;
-      ex.qty_available += l.qty_available; ex.allIds.push(l.id);
-    } else {
-      map.set(key, { id: l.id, allIds: [l.id], impo_id: l.impo_id, brand: l.brand,
-        item_code: l.item_code, description: l.description, qty_incoming: l.qty_incoming,
-        qty_reserved: l.qty_reserved, qty_available: l.qty_available, impo: l.impo });
-    }
-  }
-  return Array.from(map.values());
+function toCard(l: ImpoLineWithAvailability): CombinedLine {
+  return { ...l, allIds: [l.id] };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -272,7 +259,7 @@ function LinesPage() {
     }
     return Array.from(raw.values())
       .sort((a, b) => (order.get(a.impo.id) ?? 999) - (order.get(b.impo.id) ?? 999))
-      .map(({ impo, lines: raw }) => ({ impo, cards: combineSameSkus(raw) }));
+      .map(({ impo, lines: raw }) => ({ impo, cards: raw.map(toCard) }));
   }, [lines, impos]);
 
   const grouped = useMemo(() => {

@@ -331,10 +331,10 @@ function InlineReserveForm({ line, token, onClose, onSuccess }: InlineReserveFor
   );
 }
 
-// ── Combined SKU type (same item_code merged within one IMPO) ─────────────────
+// ── Search result type (one entry per impo_line row, no merging) ─────────────
 
 interface CombinedLine {
-  key: string;                             // composite key for expandedLineId
+  key: string;
   item_code: string;
   brand: string | null;
   description: string | null;
@@ -342,36 +342,7 @@ interface CombinedLine {
   qty_available: number;
   impo: Impo;
   impo_id: string;
-  primaryLine: ImpoLineWithAvailability;   // line with most individual availability
-}
-
-function combineSameSkus(lines: ImpoLineWithAvailability[]): CombinedLine[] {
-  const map = new Map<string, CombinedLine>();
-  for (const line of lines) {
-    const k = `${line.impo_id}/${line.item_code.toLowerCase()}`;
-    const existing = map.get(k);
-    if (existing) {
-      map.set(k, {
-        ...existing,
-        qty_incoming:  existing.qty_incoming  + line.qty_incoming,
-        qty_available: existing.qty_available + line.qty_available,
-        primaryLine:   line.qty_available > existing.primaryLine.qty_available ? line : existing.primaryLine,
-      });
-    } else {
-      map.set(k, {
-        key: k,
-        item_code:     line.item_code,
-        brand:         line.brand,
-        description:   line.description,
-        qty_incoming:  line.qty_incoming,
-        qty_available: line.qty_available,
-        impo:          line.impo,
-        impo_id:       line.impo_id,
-        primaryLine:   line,
-      });
-    }
-  }
-  return Array.from(map.values());
+  primaryLine: ImpoLineWithAvailability;
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -472,19 +443,30 @@ function StockReservationPage() {
       .map(s => ({ impo: s.impo, totalAvail: s.totalAvail, brands: Array.from(s.brands).sort() }));
   }, [lines]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Search results: filter → combine same SKU within same IMPO → return CombinedLine[]
+  // Search results: one result row per impo_line, no merging
   const searchResults = useMemo((): CombinedLine[] => {
     const q = search.toLowerCase().trim();
     if (!q) return [];
-    const matching = lines.filter(
-      (l) =>
-        l.qty_available > 0 &&
-        (l.item_code.toLowerCase().includes(q) ||
-          (l.brand ?? "").toLowerCase().includes(q) ||
-          (l.description ?? "").toLowerCase().includes(q) ||
-          l.impo.impo_number.toLowerCase().includes(q))
-    );
-    return combineSameSkus(matching);
+    return lines
+      .filter(
+        (l) =>
+          l.qty_available > 0 &&
+          (l.item_code.toLowerCase().includes(q) ||
+            (l.brand ?? "").toLowerCase().includes(q) ||
+            (l.description ?? "").toLowerCase().includes(q) ||
+            l.impo.impo_number.toLowerCase().includes(q))
+      )
+      .map((l) => ({
+        key: l.id,
+        item_code: l.item_code,
+        brand: l.brand,
+        description: l.description,
+        qty_incoming: l.qty_incoming,
+        qty_available: l.qty_available,
+        impo: l.impo,
+        impo_id: l.impo_id,
+        primaryLine: l,
+      }));
   }, [lines, search]);
 
   const filteredReservations = useMemo(() => {
