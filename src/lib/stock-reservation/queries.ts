@@ -53,8 +53,8 @@ export async function fetchImpoWithLines(impoId: string): Promise<ImpoWithLines 
 
 /** All IMPO lines with availability, across all IMPOs — used by the sales view. */
 export async function fetchAllLinesWithAvailability(): Promise<ImpoLineWithAvailability[]> {
-  const [linesRes, imposRes, reservedRes] = await Promise.all([
-    supabase.from("impo_lines").select("*"),
+  // Fetch active IMPOs and reserved qty in parallel first
+  const [imposRes, reservedRes] = await Promise.all([
     // Only show lines from active IMPOs — arrived/cancelled are closed for new bookings
     supabase.from("impos").select("*").in("status", ["pending", "in_transit"]).order("eta", { ascending: true }),
     // SECURITY DEFINER RPC bypasses RLS so every authenticated user sees the
@@ -62,11 +62,19 @@ export async function fetchAllLinesWithAvailability(): Promise<ImpoLineWithAvail
     supabase.rpc("get_reserved_qty_by_line"),
   ]);
 
+  const impos = (imposRes.data ?? []) as Impo[];
+  const impoIds = impos.map((i) => i.id);
+  if (impoIds.length === 0) return [];
+
+  // Filter lines to active IMPOs only — avoids hitting the default Supabase 1000-row cap
+  const linesRes = await supabase
+    .from("impo_lines")
+    .select("*")
+    .in("impo_id", impoIds);
+
   if (linesRes.error) throw new Error(linesRes.error.message);
 
-  const impoMap = new Map<string, Impo>(
-    ((imposRes.data ?? []) as Impo[]).map((i) => [i.id, i])
-  );
+  const impoMap = new Map<string, Impo>(impos.map((i) => [i.id, i]));
   const reservedMap = new Map<string, number>();
   for (const r of (reservedRes.data ?? []) as { impo_line_id: string; total_reserved: number }[]) {
     reservedMap.set(r.impo_line_id, r.total_reserved);
