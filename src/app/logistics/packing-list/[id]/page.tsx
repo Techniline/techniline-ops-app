@@ -239,13 +239,14 @@ export default function PackingListView({ params }: { params: Promise<{ id: stri
             <col style={{ width: "3.5%" }} />  {/* SL */}
             <col style={{ width: "9%" }} />     {/* Brand */}
             <col style={{ width: "11%" }} />    {/* Model No */}
-            <col style={{ width: "28%" }} />    {/* Description */}
-            <col style={{ width: "9%" }} />     {/* Country */}
-            <col style={{ width: "9%" }} />     {/* HS Code */}
+            <col style={{ width: isInvoice ? "24%" : "28%" }} />    {/* Description */}
+            <col style={{ width: "8%" }} />     {/* Country */}
+            <col style={{ width: "8%" }} />     {/* HS Code */}
             <col style={{ width: "5%" }} />     {/* Qty */}
-            <col style={{ width: "8%" }} />     {/* Ctns / Amount */}
-            <col style={{ width: "9%" }} />     {/* CBM */}
-            <col style={{ width: "8.5%" }} />   {/* Weight */}
+            {isInvoice && <col style={{ width: "7%" }} />}  {/* Ctns (invoice) */}
+            <col style={{ width: "8%" }} />     {/* Amount / Ctns */}
+            <col style={{ width: "8.5%" }} />   {/* CBM */}
+            <col style={{ width: "8%" }} />     {/* Weight */}
           </colgroup>
           <thead>
             <tr>
@@ -256,6 +257,7 @@ export default function PackingListView({ params }: { params: Promise<{ id: stri
               <th className={th}>Country Of Origin</th>
               <th className={th}>HS CODE</th>
               <th className={th}>Qty</th>
+              {isInvoice && <th className={th}>No. of Ctns</th>}
               {isInvoice
                 ? <th className={th}>Amount (AED)</th>
                 : <th className={th}>No. of Ctns</th>
@@ -275,7 +277,18 @@ export default function PackingListView({ params }: { params: Promise<{ id: stri
                 <td className={`${td} text-center font-mono`}>{item.hs_code}</td>
                 <td className={`${td} text-center tabular-nums`}>{item.qty}</td>
                 {isInvoice
-                  ? <td className={`${td} text-right tabular-nums`}>{item.amount != null ? fmt2(item.amount) : "—"}</td>
+                  ? <>
+                      {item._showCtn
+                        ? <td className={`${td} text-center`} rowSpan={item._rowspan > 1 ? item._rowspan : undefined}>
+                            {(item.box_no ?? 0) > 0 && (
+                              <div className="text-[8px] font-semibold text-slate-500 leading-tight">{boxLabel(item.box_no!)}</div>
+                            )}
+                            <div className="font-bold tabular-nums">{item.no_of_ctns ?? "—"}</div>
+                          </td>
+                        : null
+                      }
+                      <td className={`${td} text-right tabular-nums`}>{item.amount != null ? fmt2(item.amount) : "—"}</td>
+                    </>
                   : item._showCtn
                     ? <td className={`${td} text-center`} rowSpan={item._rowspan > 1 ? item._rowspan : undefined}>
                         {(item.box_no ?? 0) > 0 && (
@@ -295,7 +308,10 @@ export default function PackingListView({ params }: { params: Promise<{ id: stri
               <td colSpan={6} className={`${td} text-right font-bold`}>Total:-</td>
               <td className={`${td} text-center font-bold tabular-nums`}>{items.reduce((s, i) => s + i.qty, 0)}</td>
               {isInvoice
-                ? <td className={`${td} text-right font-bold tabular-nums`}>{fmt2(subtotal)}</td>
+                ? <>
+                    <td className={`${td} text-center font-bold tabular-nums`}>{totCtns}</td>
+                    <td className={`${td} text-right font-bold tabular-nums`}>{fmt2(subtotal)}</td>
+                  </>
                 : <td className={`${td} text-center font-bold tabular-nums`}>{totCtns}</td>
               }
               <td className={`${td} text-center font-bold tabular-nums`}>{fmt5(totCBM)}</td>
