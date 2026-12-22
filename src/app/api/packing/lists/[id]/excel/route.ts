@@ -183,13 +183,19 @@ export async function GET(
   });
   ws.pageSetup.margins = { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 };
 
-  // 10 data columns — widths in Excel character units
-  // Total ~104 chars → fits A4 with 0.25" margins at ~90% scale
-  const COL_WIDTHS = [4, 10, 12, 26, 10, 10, 6, 10, 10, 12];
+  // Column widths — invoice mode adds a "No. of Ctns" column before Amount
+  const COL_WIDTHS = isInvoice
+    ? [4, 10, 12, 22, 10, 10, 6, 7, 10, 10, 11]  // 11 cols
+    : [4, 10, 12, 26, 10, 10, 6, 10, 10, 12];     // 10 cols
   ws.columns = COL_WIDTHS.map((w) => ({ width: w }));
 
-  const LAST_COL = "J";
-  const NCOLS = 10;
+  const NCOLS = isInvoice ? 11 : 10;
+  const LAST_COL = isInvoice ? "K" : "J";
+  // 1-based column indices for the variable columns
+  const COL_CTN = 8;
+  const COL_AMT = isInvoice ? 9 : null;
+  const COL_CBM = isInvoice ? 10 : 9;
+  const COL_WGT = isInvoice ? 11 : 10;
 
   // Logo height: 93.75pt × (96/72) ≈ 125px
   const LOGO_H = 125;
@@ -275,8 +281,9 @@ export async function GET(
   rowIdx++;
 
   // ── Table header ─────────────────────────────────────────────────────────
-  const headerValues = ["SL", "Brand", "Model No", "Description", "Country", "HS Code", "Qty",
-    isInvoice ? "Amount (AED)" : "No. of Ctns", "Tot. CBM", "Total Wt (kg)"];
+  const headerValues = isInvoice
+    ? ["SL", "Brand", "Model No", "Description", "Country", "HS Code", "Qty", "No. of Ctns", "Amount (AED)", "Tot. CBM", "Total Wt (kg)"]
+    : ["SL", "Brand", "Model No", "Description", "Country", "HS Code", "Qty", "No. of Ctns", "Tot. CBM", "Total Wt (kg)"];
 
   const headerRow = ws.getRow(rowIdx);
   headerRow.height = 16;
@@ -326,20 +333,18 @@ export async function GET(
       { col: 7, value: item.qty, align: "center" },
     ];
 
-    if (isInvoice) {
-      cells.push({ col: 8, value: item.amount != null ? Number(item.amount) : "", align: "right" });
-    } else {
-      cells.push({
-        col: 8,
-        value: firstInGroup
-          ? (groupLabel ? `${groupLabel}\n${groupCtns ?? ""}` : (item.no_of_ctns ?? ""))
-          : "",
-        align: "center",
-      });
+    cells.push({
+      col: COL_CTN,
+      value: firstInGroup
+        ? (groupLabel ? `${groupLabel}\n${groupCtns ?? ""}` : (item.no_of_ctns ?? ""))
+        : "",
+      align: "center",
+    });
+    if (COL_AMT !== null) {
+      cells.push({ col: COL_AMT, value: item.amount != null ? Number(item.amount) : "", align: "right" });
     }
-
-    cells.push({ col: 9, value: fmt5(item.tot_cbm), align: "center" });
-    cells.push({ col: 10, value: item.total_weight_kg != null ? Number(item.total_weight_kg).toFixed(2) : "", align: "center" });
+    cells.push({ col: COL_CBM, value: fmt5(item.tot_cbm), align: "center" });
+    cells.push({ col: COL_WGT, value: item.total_weight_kg != null ? Number(item.total_weight_kg).toFixed(2) : "", align: "center" });
 
     cells.forEach(({ col, value, align, mono }) => {
       const cell = ws.getCell(rowIdx, col);
@@ -357,9 +362,10 @@ export async function GET(
   const totValues: { col: number; value: ExcelJS.CellValue; align: ExcelJS.Alignment["horizontal"] }[] = [
     { col: 6, value: "Total:-", align: "right" },
     { col: 7, value: totQty, align: "center" },
-    { col: 8, value: isInvoice ? fmt2(subtotal) : totCtns, align: isInvoice ? "right" : "center" },
-    { col: 9, value: fmt5(totCBM), align: "center" },
-    { col: 10, value: totWeight.toFixed(2), align: "center" },
+    { col: COL_CTN, value: totCtns, align: "center" },
+    ...(COL_AMT !== null ? [{ col: COL_AMT, value: fmt2(subtotal), align: "right" as const }] : []),
+    { col: COL_CBM, value: fmt5(totCBM), align: "center" },
+    { col: COL_WGT, value: totWeight.toFixed(2), align: "center" },
   ];
   // Merge cols 1-5 for the empty label area
   ws.mergeCells(rowIdx, 1, rowIdx, 5);
@@ -387,13 +393,13 @@ export async function GET(
       ["Grand Total", fmt2(grandTotal)],
     ];
     for (const [label, val] of vatRows) {
-      ws.mergeCells(rowIdx, 1, rowIdx, 8);
-      ws.mergeCells(rowIdx, 9, rowIdx, 10);
+      ws.mergeCells(rowIdx, 1, rowIdx, COL_CBM - 1);
+      ws.mergeCells(rowIdx, COL_CBM, rowIdx, NCOLS);
       const lCell = ws.getCell(rowIdx, 1);
       lCell.value = label;
       lCell.alignment = { horizontal: "right" };
       lCell.font = { bold: label === "Grand Total", size: 9 };
-      const vCell = ws.getCell(rowIdx, 9);
+      const vCell = ws.getCell(rowIdx, COL_CBM);
       vCell.value = `AED  ${val}`;
       vCell.alignment = { horizontal: "right" };
       vCell.font = { bold: label === "Grand Total", size: 9 };
