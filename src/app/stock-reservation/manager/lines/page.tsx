@@ -209,7 +209,7 @@ function LinesPage() {
   const [pendingMap, setPendingMap] = useState<Map<string, number>>(new Map());
   const [loading,    setLoading]    = useState(true);
   const [search,     setSearch]     = useState("");
-  const [filterImpo, setFilterImpo] = useState("");
+  const [filterImpo, setFilterImpo] = useState(preselectedImpo);
 
   const load = useCallback(async () => {
     setLoading(true);
