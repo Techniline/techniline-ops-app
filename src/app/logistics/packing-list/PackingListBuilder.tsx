@@ -11,7 +11,7 @@ import type { ParsedItem } from "@/app/api/packing/parse-document/route";
 
 // Combining multiple invoices into one packing list
 type PreviewItem = ParsedItem & { _sourceDoc: string };
-type FileParseSummary = { name: string; doc_no: string; customer_name: string; doc_date: string; count: number; ok: boolean; error?: string };
+type FileParseSummary = { name: string; fileLabel: string; doc_no: string; customer_name: string; doc_date: string; count: number; ok: boolean; error?: string };
 type ImportPreview = { files: FileParseSummary[]; items: PreviewItem[]; customer_name: string; doc_no: string; doc_date: string };
 
 async function getToken(): Promise<string> {
@@ -136,7 +136,8 @@ function ImportPreviewModal({ preview, onConfirm, onClose }: { preview: ImportPr
           <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50 px-6 py-3 dark:border-slate-800 dark:bg-slate-800/40">
             {okFiles.map((f, i) => (
               <span key={i} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs dark:border-slate-700 dark:bg-slate-800">
-                <span className="font-mono text-indigo-600 dark:text-indigo-400">{f.doc_no || f.name}</span>
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">{f.fileLabel || f.name}</span>
+                {f.doc_no && f.doc_no !== f.fileLabel && <span className="font-mono text-slate-400">· {f.doc_no}</span>}
                 <span className="text-slate-400">{f.count} item{f.count !== 1 ? "s" : ""}</span>
               </span>
             ))}
@@ -571,16 +572,36 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
 
   // PDF import — one or several invoices merged into a single packing list
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    if (!files.length) return;
+    const picked = Array.from(e.target.files ?? []);
+    if (!picked.length) return;
     e.target.value = "";
     setImporting(true); setImportErr(null);
     try {
       const token = await getToken();
+
+      // Order the invoices by the number in their file name (Invoice 1, 2, 33 → 1, 2, 33),
+      // using the last run of digits. Files without a number keep their original order, last.
+      const ordered = picked
+        .map((file, idx) => {
+          const fileLabel = file.name.replace(/\.[^.]+$/, "").trim();
+          const nums = fileLabel.match(/\d+/g);
+          const num = nums ? parseInt(nums[nums.length - 1], 10) : NaN;
+          return { file, fileLabel, num, idx };
+        })
+        .sort((a, b) => {
+          const an = Number.isNaN(a.num), bn = Number.isNaN(b.num);
+          if (an && bn) return a.idx - b.idx;
+          if (an) return 1;
+          if (bn) return -1;
+          if (a.num !== b.num) return a.num - b.num;
+          return a.idx - b.idx;
+        });
+
       const fileResults: FileParseSummary[] = [];
       const allItems: PreviewItem[] = [];
-      // Parse each invoice in turn so one bad file doesn't sink the rest
-      for (const file of files) {
+      // Parse each invoice in turn, in file-name order, so one bad file doesn't sink the rest.
+      // Items are appended in document order, grouped per invoice — matching the invoice layout.
+      for (const { file, fileLabel } of ordered) {
         try {
           const form = new FormData();
           form.append("file", file);
@@ -589,11 +610,12 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
           if (!json.ok) throw new Error(json.error ?? "Parse failed");
           const items = json.items ?? [];
           if (!items.length) throw new Error("No line items found.");
-          const sourceDoc = json.doc_no || file.name;
-          fileResults.push({ name: file.name, doc_no: json.doc_no ?? "", customer_name: json.customer_name ?? "", doc_date: json.doc_date ?? "", count: items.length, ok: true });
+          // Label the invoice by its file name (what the user controls, e.g. "Invoice 1")
+          const sourceDoc = fileLabel || json.doc_no || file.name;
+          fileResults.push({ name: file.name, fileLabel, doc_no: json.doc_no ?? "", customer_name: json.customer_name ?? "", doc_date: json.doc_date ?? "", count: items.length, ok: true });
           for (const it of items) allItems.push({ ...it, _sourceDoc: sourceDoc });
         } catch (err) {
-          fileResults.push({ name: file.name, doc_no: "", customer_name: "", doc_date: "", count: 0, ok: false, error: err instanceof Error ? err.message : "Parse failed" });
+          fileResults.push({ name: file.name, fileLabel, doc_no: "", customer_name: "", doc_date: "", count: 0, ok: false, error: err instanceof Error ? err.message : "Parse failed" });
         }
       }
       if (!allItems.length) {
@@ -601,7 +623,14 @@ export default function PackingListBuilder({ editId }: { editId?: string }) {
         throw new Error(firstErr ? `No line items found. ${firstErr}` : "No line items found in the uploaded file(s).");
       }
       const okFiles = fileResults.filter((f) => f.ok);
-      const joinedDocNo = [...new Set(okFiles.map((f) => f.doc_no).filter(Boolean))].join(", ");
+      // Join each invoice's number in file-name order: prefer the parsed doc number, else the file name.
+      const seen = new Set<string>();
+      const parts: string[] = [];
+      for (const f of okFiles) {
+        const v = (f.doc_no || f.fileLabel).trim();
+        if (v && !seen.has(v)) { seen.add(v); parts.push(v); }
+      }
+      const joinedDocNo = parts.join(", ");
       const customer_name = okFiles.find((f) => f.customer_name)?.customer_name ?? "";
       const doc_date = okFiles.find((f) => f.doc_date)?.doc_date ?? "";
       setImportPreview({ files: fileResults, items: allItems, customer_name, doc_no: joinedDocNo, doc_date });

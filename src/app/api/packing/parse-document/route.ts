@@ -63,6 +63,7 @@ Rules:
 - doc_no: the document / invoice / quotation number
 - doc_date: date in YYYY-MM-DD format, or empty string if not found
 - Include EVERY line item in the document, even if qty or price is missing (use 0).
+- Preserve ORDER: return the items in the exact order they appear on the document, top to bottom. Do NOT sort, group, or reorder them.
 - Do NOT include subtotals, totals, shipping, tax, or discount rows.`;
 
 export async function POST(request: Request): Promise<Response> {
