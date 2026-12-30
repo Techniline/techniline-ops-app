@@ -16,6 +16,8 @@ export const ALL_CAPABILITIES: readonly Capability[] = [
   "accounts",
   "noon",
   "packing_list",
+  "b_stock",
+  "b_stock_admin",
 ] as const;
 
 /**

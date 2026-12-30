@@ -63,6 +63,7 @@ export function RouteGuard({ children, requireCapability, requireLogistics, logi
 
   const onLogisticsRoute = pathname?.startsWith("/logistics") ?? false;
   const onLpRoute = pathname?.startsWith("/lp") ?? false;
+  const onBStockRoute = pathname?.startsWith("/b-stock") ?? false;
 
   // altCapability lets a user bypass requireLogistics/logisticsPage if they hold that capability.
   const hasAlt = !!altCapability && !!profile && hasCapability(profile, altCapability);
@@ -73,10 +74,10 @@ export function RouteGuard({ children, requireCapability, requireLogistics, logi
     (!requireCapability || hasCapability(profile, requireCapability)) &&
     (!requireLogistics || canViewLogistics(profile) || hasAlt) &&
     (!logisticsPage || canViewLogisticsPage(profile, logisticsPage) || hasAlt) &&
-    // A logistics-only user may never view a non-logistics route.
-    (!isLogisticsOnly(profile) || onLogisticsRoute) &&
-    // An LP-only user may never view a non-LP route.
-    (!isLpOnly(profile) || onLpRoute);
+    // A logistics-only user may never view a non-logistics route (B-stock is an exception for image queue).
+    (!isLogisticsOnly(profile) || onLogisticsRoute || onBStockRoute) &&
+    // An LP-only user may never view a non-LP route (B-stock admin is an exception).
+    (!isLpOnly(profile) || onLpRoute || onBStockRoute);
 
   useEffect(() => {
     if (loading) return;
@@ -86,14 +87,14 @@ export function RouteGuard({ children, requireCapability, requireLogistics, logi
       return;
     }
 
-    // Logistics-only users are confined to the Logistics portal.
-    if (isLogisticsOnly(profile) && !onLogisticsRoute) {
+    // Logistics-only users are confined to the Logistics portal (B-stock image queue is an exception).
+    if (isLogisticsOnly(profile) && !onLogisticsRoute && !onBStockRoute) {
       router.replace("/logistics");
       return;
     }
 
-    // LP-only users (e.g. Pavithran) are confined to the LP Tracker.
-    if (isLpOnly(profile) && !onLpRoute) {
+    // LP-only users (e.g. Pavithran) are confined to the LP Tracker (B-stock admin is an exception).
+    if (isLpOnly(profile) && !onLpRoute && !onBStockRoute) {
       router.replace("/lp");
       return;
     }

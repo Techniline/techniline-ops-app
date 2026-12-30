@@ -117,6 +117,16 @@ export function canViewPackingList(profile: ProfileArg): boolean {
   return hasCapability(profile, "packing_list") || canViewLogistics(profile) || isManager(profile);
 }
 
+/** Can view the B-stock module (intake, images queue, hub). */
+export function canViewBStock(profile: ProfileArg): boolean {
+  return isManager(profile) || hasCapability(profile, "b_stock") || hasCapability(profile, "b_stock_admin");
+}
+
+/** Can grade and price B-stock items (Pavithran, managers). */
+export function canManageBStock(profile: ProfileArg): boolean {
+  return isManager(profile) || hasCapability(profile, "b_stock_admin");
+}
+
 /**
  * Logistics page keys. Full-access users (logistics role / manager / logistics
  * capability) see every page; specific staff can be granted individual pages by

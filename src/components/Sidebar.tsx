@@ -22,6 +22,8 @@ import {
   canViewAccounts,
   canViewStockReservation,
   canManageStockReservation,
+  canViewBStock,
+  canManageBStock,
   isLogisticsOnly,
   isLpOnly,
   isManager,
@@ -66,6 +68,7 @@ const SECTION_STYLES: Record<string, SectionStyle> = {
   "Channels":         { text: "text-sky-600",      border: "border-sky-200",     bg: "bg-sky-50",     hover: "hover:bg-sky-100"     },
   "Deliveries":       { text: "text-cyan-600",     border: "border-cyan-200",    bg: "bg-cyan-50",    hover: "hover:bg-cyan-100"    },
   "Operations":       { text: "text-fuchsia-600",  border: "border-fuchsia-200", bg: "bg-fuchsia-50", hover: "hover:bg-fuchsia-100" },
+  "B-Stock":          { text: "text-orange-600",   border: "border-orange-200",  bg: "bg-orange-50",  hover: "hover:bg-orange-100"  },
 };
 
 interface NavItem {
@@ -215,6 +218,20 @@ export function Sidebar({
     .map((s) => ({ ...s, items: s.items.filter((i) => i.show !== false) }))
     .filter((s) => s.items.length > 0);
 
+  const bStockSectionRaw: NavSection = {
+    heading: "B-Stock",
+    items: [
+      { href: "/b-stock",         label: "Overview",      icon: ReturnsIcon, show: canViewBStock(profile) && !logisticsOnly },
+      { href: "/b-stock/intake",  label: "New Intake",    icon: ActionsIcon, show: canViewBStock(profile) && !logisticsOnly },
+      { href: "/b-stock/images",  label: "Images Queue",  icon: ActionsIcon, show: canViewBStock(profile) },
+      { href: "/b-stock/admin",   label: "Grade Queue",   icon: ReturnsIcon, show: canManageBStock(profile) },
+    ],
+  };
+  const bStockSection: NavSection = {
+    ...bStockSectionRaw,
+    items: bStockSectionRaw.items.filter((i) => i.show !== false),
+  };
+
   const can = (page: LogisticsPage) => canViewLogisticsPage(profile, page);
   const logisticsSectionsRaw: NavSection[] = [
     {
@@ -255,11 +272,16 @@ export function Sidebar({
     .map((s) => ({ ...s, items: s.items.filter((i) => i.show !== false) }))
     .filter((s) => s.items.length > 0);
 
+  const bStockExtra = bStockSection.items.length > 0 ? [bStockSection] : [];
+
   const sections: NavSection[] = lpOnly
-    ? [{ heading: "Inventory", items: generalSections.flatMap((s) => s.items).filter((i) => i.href === "/lp") }]
+    ? [
+        { heading: "Inventory", items: generalSections.flatMap((s) => s.items).filter((i) => i.href === "/lp") },
+        ...bStockExtra,
+      ]
     : logisticsOnly
-    ? logisticsSections
-    : [...generalSections, ...(canViewLogistics(profile) ? logisticsSections : [])];
+    ? [...logisticsSections, ...bStockExtra]
+    : [...generalSections, ...(canViewLogistics(profile) ? logisticsSections : []), ...bStockExtra];
 
   async function handleSignOut() {
     setSigningOut(true);

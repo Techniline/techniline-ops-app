@@ -22,7 +22,9 @@ export type Capability =
   | "consults"
   | "accounts"
   | "noon"
-  | "packing_list";
+  | "packing_list"
+  | "b_stock"
+  | "b_stock_admin";
 
 /** A row in `public.users`, derived from the generated types. */
 export type UserProfile = Tables<"users">;
