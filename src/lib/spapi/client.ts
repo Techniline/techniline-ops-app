@@ -1,13 +1,11 @@
 /**
- * Amazon Selling Partner API client (server-only). LWA-only auth (no AWS SigV4 —
- * SP-API dropped that requirement). Requires env:
+ * Amazon Vendor SP-API client (server-only). LWA-only auth. Requires env:
  *   SPAPI_CLIENT_ID, SPAPI_CLIENT_SECRET, SPAPI_REFRESH_TOKEN, SPAPI_MARKETPLACE_ID
  * Region: UAE → Europe endpoint. Never import from client components.
  */
 import { gunzipSync } from "node:zlib";
 
-const HOST = "sellingpartnerapi-eu.amazon.com";
-const LWA_TOKEN_URL = "https://api.amazon.com/auth/o2/token";
+import { makeLwaClient } from "./lwaClient";
 
 function cfg() {
   return {
@@ -27,54 +25,8 @@ export function marketplaceId(): string {
   return cfg().marketplaceId;
 }
 
-// In-memory access-token cache (LWA tokens last ~1h).
-let cached: { token: string; expiresAt: number } | null = null;
-
-async function getAccessToken(): Promise<string> {
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
-  const c = cfg();
-  if (!c.clientId || !c.clientSecret || !c.refreshToken) {
-    throw new Error("SP-API is not configured (missing client id / secret / refresh token).");
-  }
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: c.refreshToken,
-    client_id: c.clientId,
-    client_secret: c.clientSecret,
-  });
-  const res = await fetch(LWA_TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  if (!res.ok) {
-    throw new Error(`LWA token ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  }
-  const j = (await res.json()) as { access_token?: string; expires_in?: number };
-  if (!j.access_token) throw new Error("LWA returned no access token.");
-  cached = { token: j.access_token, expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000 };
-  return j.access_token;
-}
-
-/** Low-level SP-API request. `path` includes the leading slash + query string. */
-export async function spFetch(path: string, init?: RequestInit): Promise<Response> {
-  const token = await getAccessToken();
-  return fetch(`https://${HOST}${path}`, {
-    ...init,
-    headers: {
-      "x-amz-access-token": token,
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-}
-
-async function spJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await spFetch(path, init);
-  const text = await res.text();
-  if (!res.ok) throw new Error(`SP-API ${path} ${res.status}: ${text.slice(0, 300)}`);
-  return (text ? JSON.parse(text) : {}) as T;
-}
+const { getAccessToken, spFetch, spJson } = makeLwaClient(() => ({ ...cfg(), label: "Vendor" }));
+export { spFetch };
 
 // ── Connectivity check ───────────────────────────────────────────────────────
 

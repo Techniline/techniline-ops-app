@@ -45,3 +45,27 @@ export function serviceClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
   return createClient(url, key, { auth: { persistSession: false } });
 }
+
+/** Returns true if the request carries a valid manager session. */
+export async function authorizeManager(request: Request): Promise<boolean> {
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token) return false;
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !anon || !service) return false;
+  const auth = createClient(url, anon, { auth: { persistSession: false } });
+  const { data, error } = await auth.auth.getUser(token);
+  if (error || !data.user) return false;
+  const svc = createClient(url, service, { auth: { persistSession: false } });
+  const { data: row } = await svc.from("users").select("role").eq("id", data.user.id).maybeSingle();
+  return isManager({ id: data.user.id, role: (row as { role?: string } | null)?.role ?? null } as UserProfile);
+}
+
+/** Returns true if the request carries the CRON_SECRET bearer token. */
+export function authorizeCron(request: Request): boolean {
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  return !!(process.env.CRON_SECRET && token === process.env.CRON_SECRET);
+}

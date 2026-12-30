@@ -1,6 +1,4 @@
-import { authorizeAnyUser } from "@/lib/noon/serverAuth";
-import { createClient } from "@supabase/supabase-js";
-
+import { authorizeCron, authorizeAnyUser, serviceClient } from "@/lib/noon/serverAuth";
 import { fetchVendorPurchaseOrders, spapiConfigured } from "@/lib/spapi/client";
 
 export const runtime = "nodejs";
@@ -10,17 +8,9 @@ export const maxDuration = 120;
 const LAST_SYNC_KEY = "vendor_po_last_sync";
 const DEFAULT_LOOKBACK_DAYS = 30;
 
-async function authorize(request: Request): Promise<boolean> {
-  const header = request.headers.get("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!token) return false;
-  if (process.env.CRON_SECRET && token === process.env.CRON_SECRET) return true;
-  return !!(await authorizeAnyUser(request));
-}
-
-async function runSync(url: string, service: string): Promise<Response> {
+async function runSync(): Promise<Response> {
   if (!spapiConfigured()) return Response.json({ ok: false, error: "SP-API not configured." }, { status: 500 });
-  const svc = createClient(url, service, { auth: { persistSession: false } });
+  const svc = serviceClient();
 
   // Window: from last sync (−1 day overlap) else lookback. PO date can change
   // (state updates), so a small overlap re-captures status changes.
@@ -65,24 +55,16 @@ async function runSync(url: string, service: string): Promise<Response> {
 
 /** Manual sync — any authenticated session or cron secret. */
 export async function POST(request: Request): Promise<Response> {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !service) return Response.json({ ok: false, error: "Server DB not configured." }, { status: 500 });
-  if (!(await authorize(request))) {
+  if (!authorizeCron(request) && !(await authorizeAnyUser(request))) {
     return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
   }
-  return runSync(url, service);
+  return runSync();
 }
 
 /** Scheduled sync — Vercel Cron hits this with GET + the CRON_SECRET bearer. */
 export async function GET(request: Request): Promise<Response> {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !service) return Response.json({ ok: false, error: "Server DB not configured." }, { status: 500 });
-  const header = request.headers.get("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!process.env.CRON_SECRET || token !== process.env.CRON_SECRET) {
+  if (!authorizeCron(request)) {
     return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
   }
-  return runSync(url, service);
+  return runSync();
 }

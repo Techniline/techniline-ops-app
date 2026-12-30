@@ -1,23 +1,10 @@
-import { createClient } from "@supabase/supabase-js";
+import { authorizeCron, authorizeAnyUser, serviceClient } from "@/lib/noon/serverAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const LOOKBACK_DAYS = 120;
-
-async function authorize(request: Request): Promise<boolean> {
-  const header = request.headers.get("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!token) return false;
-  if (process.env.CRON_SECRET && token === process.env.CRON_SECRET) return true;
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anon) return false;
-  const auth = createClient(url, anon, { auth: { persistSession: false } });
-  const { data, error } = await auth.auth.getUser(token);
-  return !error && !!data.user;
-}
 
 function detectChannel(fulfillmentChannel: string | null, shipServiceLevel: string | null): string {
   const fc = (fulfillmentChannel ?? "").toUpperCase();
@@ -43,14 +30,11 @@ interface ItemRow {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const ok = await authorize(request);
-  if (!ok) return Response.json({ ok: false, error: "Unauthorized." }, { status: 403 });
+  if (!authorizeCron(request) && !(await authorizeAnyUser(request))) {
+    return Response.json({ ok: false, error: "Unauthorized." }, { status: 403 });
+  }
 
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !service) return Response.json({ ok: false, error: "Supabase not configured." }, { status: 500 });
-
-  const svc = createClient(url, service, { auth: { persistSession: false } });
+  const svc = serviceClient();
   let updated = 0;
   let created = 0;
 
