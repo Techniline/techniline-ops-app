@@ -83,11 +83,12 @@ async function upsertRow<K extends keyof Database["public"]["Tables"]>(
 }
 
 /**
- * After a dispute is upserted, link it back to any remittance_deductions row
- * whose amazon_case_id matches the DSPT number, refreshing claim/approved amounts
- * and dispute_status so the Recovery tab shows real data instead of "—".
- * Fails silently — no match is expected when the dispute email arrives before
- * the remittance containing that deduction has been ingested.
+ * After a dispute is upserted, cascade updated status/amounts back to any
+ * remittance_deductions rows linked to this dispute — by amazon_case_id (DSPT
+ * string) OR by dispute_id (UUID FK). Both are checked so that deductions
+ * linked via either path pick up the resolution automatically.
+ * Fails silently — no match is fine (dispute email may arrive before the
+ * deduction has been ingested or linked).
  */
 async function linkDisputeToDeduction(
   disputeId: string,
@@ -97,16 +98,27 @@ async function linkDisputeToDeduction(
   disputeStatus: string | null
 ): Promise<void> {
   const sb = getServiceClient();
-  const update: Record<string, unknown> = { dispute_id: disputeId };
-  if (claimAmountAed != null) update.claim_amount_aed = claimAmountAed;
-  if (approvedAmountAed != null) update.approved_amount_aed = approvedAmountAed;
-  if (disputeStatus) update.dispute_status = disputeStatus;
-  const { error } = await sb
+  const patch: Record<string, unknown> = { dispute_id: disputeId };
+  if (claimAmountAed != null) patch.claim_amount_aed = claimAmountAed;
+  if (approvedAmountAed != null) patch.approved_amount_aed = approvedAmountAed;
+  if (disputeStatus) patch.dispute_status = disputeStatus;
+
+  // Match by DSPT string stored in amazon_case_id
+  const { error: e1 } = await sb
     .from("remittance_deductions")
-    .update(update as never)
+    .update(patch as never)
     .eq("amazon_case_id", disputeNumber);
-  if (error) {
-    console.error(`[linkDisputeToDeduction] ${disputeNumber}:`, error.message);
+  if (e1) console.error(`[linkDisputeToDeduction] by amazon_case_id ${disputeNumber}:`, e1.message);
+
+  // Also cascade to deductions already linked by dispute UUID FK
+  const patchNoFk = { ...patch };
+  delete patchNoFk.dispute_id; // already set; avoid overwriting FK on UUID-linked rows
+  if (disputeStatus || approvedAmountAed != null || claimAmountAed != null) {
+    const { error: e2 } = await sb
+      .from("remittance_deductions")
+      .update(patchNoFk as never)
+      .eq("dispute_id", disputeId);
+    if (e2) console.error(`[linkDisputeToDeduction] by dispute_id ${disputeId}:`, e2.message);
   }
 }
 
