@@ -234,7 +234,22 @@ function ActionDetail({
         <DetailRow label="Return ID" value={e.returnId} mono />
         <DetailRow label="SRT Number" value={e.srtNumber} mono />
         <DetailRow label="PRT Number" value={e.prtNumber} mono />
-        <DetailRow label="Dispute / Payment #" value={e.paymentNumber} mono />
+        <div className="flex flex-col gap-0.5">
+          <dt className="text-xs text-slate-500">Dispute / Payment #</dt>
+          <dd className="flex items-center gap-2">
+            <span className={`text-sm text-slate-800 dark:text-slate-200 font-mono text-xs`}>
+              {e.paymentNumber && e.paymentNumber.trim() !== "" ? e.paymentNumber : "—"}
+            </span>
+            {e.paymentNumber && e.paymentNumber.trim() !== "" && (
+              <a
+                href="/remittances"
+                className="text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                View remittance →
+              </a>
+            )}
+          </dd>
+        </div>
         <DetailRow label="TLE Invoice" value={e.tleInvoiceNumber} mono />
         <DetailRow label="SKU" value={e.sku} mono />
         <DetailRow label="Invoice value" value={e.invoiceValueAed != null ? formatAED(e.invoiceValueAed) : null} />

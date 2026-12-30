@@ -104,6 +104,15 @@ function RemittanceDetailModal({
         </div>
       </dl>
 
+      <div className="mb-4 flex items-center gap-2">
+        <a
+          href="/amazon-actions"
+          className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-300"
+        >
+          Related Amazon actions →
+        </a>
+      </div>
+
       <h3 className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
         Remittance Lines
       </h3>
