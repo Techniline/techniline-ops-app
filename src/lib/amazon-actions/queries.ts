@@ -163,6 +163,63 @@ export async function logAction(input: ActionLogInput): Promise<void> {
       await supabase.from("returns").update({ status: returnStatus }).eq("return_id", returnId);
     }
   }
+
+  // 4) Cascade status into linked remittance_deductions so the Remittances page
+  //    reflects the outcome without manual closure there.
+  const deductionDisputeStatus: string | null = (() => {
+    switch (input.outcome) {
+      case "credit_received":        return "Recovered";
+      case "partial_credit_received": return "Partially Approved";
+      case "amazon_rejected":        return "Rejected";
+      case "closed_no_recovery":
+      case "consolidated":
+      case "accepted_write_off":     return "Closed";
+      case "dispute_raised":
+      case "waiting_amazon":         return "Pending Amazon";
+      default:                       return null;
+    }
+  })();
+
+  if (deductionDisputeStatus) {
+    const isClosed =
+      option.workflowStatus === "resolved" || option.workflowStatus === "closed";
+    const today = new Date().toISOString().slice(0, 10);
+
+    const patch: Record<string, unknown> = { dispute_status: deductionDisputeStatus };
+    if (isClosed) {
+      patch.status = "closed";
+      patch.closed_at = new Date().toISOString();
+      patch.closed_by = input.createdBy;
+    }
+    if (input.recoveredAed != null) {
+      patch.approved_amount_aed = input.recoveredAed;
+      if (input.outcome === "credit_received" || input.outcome === "partial_credit_received") {
+        patch.recovery_date = today;
+      }
+    }
+
+    const refVal = input.referenceValue?.trim();
+    const srt = input.enrichment?.srtNumber?.trim();
+    const prt = input.enrichment?.prtNumber?.trim();
+
+    // Match by dispute ID or Amazon case ID (most precise — only open rows).
+    if (refVal && (referenceType === "dispute" || !referenceType)) {
+      await supabase.from("remittance_deductions").update(patch)
+        .eq("dispute_id", refVal).neq("status", "closed");
+      await supabase.from("remittance_deductions").update(patch)
+        .eq("amazon_case_id", refVal).neq("status", "closed");
+    }
+    // Match by SRT number.
+    if (srt) {
+      await supabase.from("remittance_deductions").update(patch)
+        .eq("srt_number", srt).neq("status", "closed");
+    }
+    // Match by PRT number.
+    if (prt) {
+      await supabase.from("remittance_deductions").update(patch)
+        .eq("prt_number", prt).neq("status", "closed");
+    }
+  }
 }
 
 /**
