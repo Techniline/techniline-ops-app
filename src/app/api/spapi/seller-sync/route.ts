@@ -1,8 +1,7 @@
+import { authorizeAnyUser } from "@/lib/noon/serverAuth";
 import { createClient } from "@supabase/supabase-js";
 
-import { isManager } from "@/lib/permissions";
 import { fetchFinancialEventGroups, fetchFinancialEvents, fetchOrderItems, fetchSellerOrders, sellerConfigured } from "@/lib/spapi/sellerClient";
-import type { UserProfile } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,27 +10,12 @@ export const maxDuration = 300;
 const LAST_SYNC_KEY = "seller_last_sync";
 const DEFAULT_LOOKBACK_DAYS = 30;
 
-/** Non-manager users explicitly allowed to trigger a sync (Aaron, Kesh). */
-const SYNC_UIDS = new Set([
-  "cbb81b27-8756-4f2d-bfe0-04211c27092c", // Aaron
-  "4f0eaff3-3ce3-44de-8ed9-aa84246fc538", // Kesh
-]);
-
-/** Authorize: a manager / Aaron / Kesh session, or the cron secret. */
-async function authorize(request: Request, url: string, service: string): Promise<boolean> {
+async function authorize(request: Request): Promise<boolean> {
   const header = request.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   if (!token) return false;
   if (process.env.CRON_SECRET && token === process.env.CRON_SECRET) return true;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!anon) return false;
-  const auth = createClient(url, anon, { auth: { persistSession: false } });
-  const { data, error } = await auth.auth.getUser(token);
-  if (error || !data.user) return false;
-  if (SYNC_UIDS.has(data.user.id)) return true;
-  const svc = createClient(url, service, { auth: { persistSession: false } });
-  const { data: row } = await svc.from("users").select("role").eq("id", data.user.id).maybeSingle();
-  return isManager({ id: data.user.id, role: (row as { role?: string } | null)?.role ?? null } as UserProfile);
+  return !!(await authorizeAnyUser(request));
 }
 
 async function runSync(url: string, service: string): Promise<Response> {
@@ -207,7 +191,7 @@ export async function POST(request: Request): Promise<Response> {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !service) return Response.json({ ok: false, error: "Server DB not configured." }, { status: 500 });
-  if (!(await authorize(request, url, service))) return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
+  if (!(await authorize(request))) return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
   return runSync(url, service);
 }
 
