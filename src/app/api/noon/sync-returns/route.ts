@@ -1,12 +1,12 @@
 import { fetchNoonReturns } from "@/lib/noon/returns";
-import { authorizeFinanceUser, serviceClient } from "@/lib/noon/serverAuth";
+import { authorizeAnyUser, serviceClient } from "@/lib/noon/serverAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(request: Request): Promise<Response> {
-  const userId = await authorizeFinanceUser(request);
+  const userId = await authorizeAnyUser(request);
   if (!userId) return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
 
   // Date params accepted but not used — the FBP returns API returns all returns regardless of date

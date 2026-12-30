@@ -1,8 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
 
-import { isManager } from "@/lib/permissions";
-import type { UserProfile } from "@/lib/types";
-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -16,14 +13,10 @@ async function authorize(request: Request): Promise<boolean> {
   if (process.env.CRON_SECRET && token === process.env.CRON_SECRET) return true;
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !anon || !service) return false;
+  if (!url || !anon) return false;
   const auth = createClient(url, anon, { auth: { persistSession: false } });
   const { data, error } = await auth.auth.getUser(token);
-  if (error || !data.user) return false;
-  const svc = createClient(url, service, { auth: { persistSession: false } });
-  const { data: row } = await svc.from("users").select("role").eq("id", data.user.id).maybeSingle();
-  return isManager({ id: data.user.id, role: (row as { role?: string } | null)?.role ?? null } as UserProfile);
+  return !error && !!data.user;
 }
 
 function detectChannel(fulfillmentChannel: string | null, shipServiceLevel: string | null): string {

@@ -25,6 +25,20 @@ export async function authorizeFinanceUser(request: Request): Promise<string | n
   return isManager(profile) || hasCapability(profile, "finance") ? data.user.id : null;
 }
 
+/** Extracts the Bearer token and verifies only that the user has a valid session. Returns userId or null. */
+export async function authorizeAnyUser(request: Request): Promise<string | null> {
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token) return null;
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anon) return null;
+  const auth = createClient(url, anon, { auth: { persistSession: false } });
+  const { data, error } = await auth.auth.getUser(token);
+  if (error || !data.user) return null;
+  return data.user.id;
+}
+
 /** Service-role Supabase client for server-side writes (bypasses RLS). */
 export function serviceClient() {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";

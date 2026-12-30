@@ -1,6 +1,6 @@
 import { noonProbeUrl } from "@/lib/noon/client";
 import { fetchNoonMessages } from "@/lib/noon/messages";
-import { authorizeFinanceUser, serviceClient } from "@/lib/noon/serverAuth";
+import { authorizeAnyUser, serviceClient } from "@/lib/noon/serverAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ const PROBE_CANDIDATES = [
 ];
 
 export async function POST(request: Request): Promise<Response> {
-  const userId = await authorizeFinanceUser(request);
+  const userId = await authorizeAnyUser(request);
   if (!userId) return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
 
   const body = await request.json().catch(() => ({})) as { probe?: boolean };

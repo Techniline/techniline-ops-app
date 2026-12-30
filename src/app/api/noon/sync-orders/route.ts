@@ -1,12 +1,12 @@
 import { fetchNoonOrders } from "@/lib/noon/orders";
-import { authorizeFinanceUser, serviceClient } from "@/lib/noon/serverAuth";
+import { authorizeAnyUser, serviceClient } from "@/lib/noon/serverAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function POST(request: Request): Promise<Response> {
-  const userId = await authorizeFinanceUser(request);
+  const userId = await authorizeAnyUser(request);
   if (!userId) return Response.json({ ok: false, error: "Unauthorized." }, { status: 401 });
 
   const body = (await request.json().catch(() => ({}))) as { from_date?: string; to_date?: string };

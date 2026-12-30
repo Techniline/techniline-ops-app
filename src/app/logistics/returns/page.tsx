@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CustomizableTable } from "@/components/logistics/CustomizableTable";
 import { LogisticsShell } from "@/components/logistics/LogisticsShell";
 import { btnPrimary, btnSecondary, inputClass, surface } from "@/components/ui";
+import { patchBStockItem } from "@/lib/b-stock/queries";
 import { parseDocPdf } from "@/lib/logistics/manual";
 import {
   CHANNELS,
@@ -610,6 +611,21 @@ export default function MarketplaceReturnsPage() {
     }
   }
 
+  const [bStockPending, setBStockPending] = useState<string | null>(null);
+
+  async function sendToBStock(id: string) {
+    setBStockPending(id);
+    try {
+      await patchBStockItem(id, { b_stock_status: "received" });
+      setMsg("Sent to B-stock queue.");
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBStockPending(null);
+    }
+  }
+
   async function syncFromAmazon() {
     setSyncing(true);
     setSyncResult(null);
@@ -919,6 +935,18 @@ export default function MarketplaceReturnsPage() {
                 <button type="button" className="text-xs text-indigo-600 hover:underline" onClick={() => openDraft(r)}>Edit</button>
                 <button type="button" className="text-xs text-slate-500 hover:underline"
                   onClick={() => { setAuditReturnId(r.id); setAuditReturnRef(r.return_ref ?? null); }}>History</button>
+                {!(r as unknown as Record<string, unknown>).b_stock_status ? (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-orange-600 hover:underline disabled:opacity-40"
+                    disabled={bStockPending === r.id}
+                    onClick={() => sendToBStock(r.id)}
+                  >
+                    {bStockPending === r.id ? "…" : "→ B-stock"}
+                  </button>
+                ) : (
+                  <span className="text-xs text-orange-500">B-stock</span>
+                )}
                 <button type="button" className="text-xs text-rose-600 hover:underline" onClick={() => remove(r.id)}>Delete</button>
               </div>
             ),
