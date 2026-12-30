@@ -8,6 +8,31 @@ import type {
   UpsertOperation,
 } from "./types";
 
+// Map Amazon remittance line descriptions to our charge_type enum.
+// Amazon encodes the reason in the description field — we read it here so
+// deductions arrive pre-categorised and Maricel only needs to verify/close.
+function inferChargeType(description: string, transactionType: string | null): string | null {
+  const d = description.trim();
+
+  if (/co-?op/i.test(d)) return "coop_mdf";
+  if (/damage allowance/i.test(d)) return "damage_defective";
+  if (/^return$/i.test(d)) return "vendor_return";
+  // "EAN: … TITLE: …" lines are product-level vendor returns
+  if (/^ean:/i.test(d)) return "vendor_return";
+  if (/shortage/i.test(d)) return "shortage_claim";
+  if (/price\s*claim|^prt/i.test(d)) return "price_claim";
+  if (/chargeback|compliance/i.test(d)) return "chargeback_compliance";
+  // "MMM-YY-AMZNxxxxxxx" is Amazon's standard shortage/allowance deduction format
+  if (/^[A-Z]{3}-\d{2}-AMZN/i.test(d)) return "shortage_claim";
+
+  // transaction_type overrides when description is ambiguous
+  if (transactionType === "coop") return "coop_mdf";
+  if (transactionType === "shortage") return "shortage_claim";
+  if (transactionType === "damage") return "damage_defective";
+
+  return null;
+}
+
 export function parseRemittance(payload: IngestPayload): ParseResult {
   const text = combinedText(payload);
 
@@ -80,6 +105,8 @@ export function parseRemittance(payload: IngestPayload): ParseResult {
     for (const ln of parsed.lines) {
       const lineKey = `${remittanceRef}:${ln.invoiceNumber}`;
       const isCoop = /co-?op/i.test(ln.description);
+      const chargeType = inferChargeType(ln.description, ln.transactionType);
+
       operations.push({
         table: "remittance_lines",
         naturalKey: { column: "line_key", value: lineKey },
@@ -112,7 +139,7 @@ export function parseRemittance(payload: IngestPayload): ParseResult {
             source_line_key: lineKey,
             remittance_ref: remittanceRef,
             amount_aed: ln.amountPaid,
-            charge_type: isCoop ? "coop_mdf" : null,
+            charge_type: chargeType,
             status: "open",
             created_by: DEFAULT_ASSIGNEE_ID,
           },
