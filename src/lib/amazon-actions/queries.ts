@@ -1,6 +1,6 @@
 import { fetchAll } from "@/lib/finance/accuracy/load";
 import { supabase } from "@/lib/supabaseClient";
-import type { TablesInsert } from "@/lib/types";
+import type { TablesInsert, TablesUpdate } from "@/lib/types";
 
 import { buildReferenceIndex, isDuplicateReference } from "./duplicate";
 import { categoryForType, findOutcome, missingKindFor } from "./mapping";
@@ -185,7 +185,7 @@ export async function logAction(input: ActionLogInput): Promise<void> {
       option.workflowStatus === "resolved" || option.workflowStatus === "closed";
     const today = new Date().toISOString().slice(0, 10);
 
-    const patch: Record<string, unknown> = { dispute_status: deductionDisputeStatus };
+    const patch: TablesUpdate<"remittance_deductions"> = { dispute_status: deductionDisputeStatus };
     if (isClosed) {
       patch.status = "closed";
       patch.closed_at = new Date().toISOString();
